@@ -43,7 +43,7 @@ function clientHome(){
   <a class="btn support" href="https://t.me/planessential" target="_blank">${t('support')}</a>`;
 }
 function clientLogin(){
-  return `${header()}<main class="wrap"><div class="card form"><button class="btn ghost small" onclick="go('home')">← ${t('back')}</button><h2>${t('loginTitle')}</h2>
+  return `<main class="wrap"><div class="card form" style="margin-top:48px"><div style="text-align:center"><div class="brand" style="margin:0;font-size:30px">PlanEssential</div><h2>${t('loginTitle')}</h2></div>
   <button class="btn secondary" style="width:100%;margin:8px 0" onclick="providerLogin('telegram')">${t('telegram')}</button>
   <button class="btn secondary" style="width:100%;margin:8px 0" onclick="providerLogin('google')">${t('google')}</button>
   <div id="providerBox"></div>
