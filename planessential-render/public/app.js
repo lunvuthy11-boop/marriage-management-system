@@ -58,7 +58,7 @@ async function providerSubmit(e,provider){e.preventDefault();try{const d=await a
 async function emailLogin(e){e.preventDefault();try{const d=await api('/api/auth/login',{method:'POST',body:JSON.stringify({identifier:$('#loginId').value,password:$('#loginPass').value})});saveLogin(d);}catch(err){toast(err.message)}}
 function saveLogin(d){token=d.token;localStorage.setItem('pe-token-'+MODE,token);state.user=d.user;state.view='app';loadEvents();}
 function clientRegister(){
-  return `${header()}<main class="wrap"><div class="card form"><button class="btn ghost small" onclick="go('home')">← ${t('back')}</button><h2>${t('registerEmail')}</h2>
+  return `<main class="wrap"><div class="card form" style="margin-top:48px"><div style="text-align:center"><div class="brand" style="margin:0;font-size:30px">PlanEssential</div><h2>${t('registerEmail')}</h2></div>
   <form onsubmit="registerStart(event)"><label>${t('email')}</label><input id="regEmail" type="email" required value="${esc(state.regEmail)}"><button class="btn" style="width:100%;margin-top:14px">${t('sendCode')}</button></form>
   ${state.regCode?`<div class="card" style="margin-top:16px"><p class="muted">${lang==='km'?'របៀបសាកល្បង៖ កូដរបស់អ្នកគឺ':'Demo mode: your code is'} <b>${esc(state.regCode)}</b></p><form onsubmit="registerComplete(event)"><label>${t('code')}</label><input id="regCode" required><label>${t('name')}</label><input id="regName" required><label>${t('phone')}</label><input id="regPhone"><label>${t('password')}</label><input id="regPass" type="password" required minlength="6"><button class="btn" style="width:100%;margin-top:14px">${t('createAccount')}</button></form></div>`:''}
   <div style="text-align:center;margin-top:18px">${langToggle()}</div></div></main>`;
