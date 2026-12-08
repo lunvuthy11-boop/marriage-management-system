@@ -1,0 +1,1 @@
+{"dependencies":{},"description":"Marriage Management System — Sana Thesis Project (Node.js version)","engines":{"node":">=22.5"},"main":"server.js","name":"marriage-management-system","scripts":{"start":"node server.js"},"version":"1.0.0"}

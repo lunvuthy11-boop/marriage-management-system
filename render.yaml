@@ -1,0 +1,41 @@
+# Render Blueprint — Marriage Management System (Sana Thesis)
+# https://render.com/docs/blueprints
+#
+# How to use:
+#   1. Push this project to GitHub.
+#   2. In Render: New + > Blueprint > pick your repo.
+#   3. Render creates the services below and gives each a live URL.
+#
+# Pick ONE version for the thesis — delete the other service in the
+# Render dashboard if you don't want both live at once.
+#
+# NOTE on the database: both versions use SQLite (marriage.db).
+# Render's free plan has an ephemeral filesystem, so data resets
+# when the service restarts / redeploys. That's fine for a thesis
+# demo. For real use, add a Render Disk (paid) or switch to Postgres.
+
+services:
+  # --- Python version (port 8000 locally, Render sets PORT for you) ---
+  - type: web
+    name: marriage-management-python
+    env: python
+    plan: free
+    rootDir: .
+    buildCommand: pip install -r requirements.txt
+    startCommand: python3 app.py
+    envVars:
+      # Demo login ON for the defence; set to "false" for the real project
+      - key: DEMO_MODE
+        value: "true"
+
+  # --- Node.js version (port 3000 locally, Render sets PORT for you) ---
+  - type: web
+    name: marriage-management-nodejs
+    env: node
+    plan: free
+    rootDir: nodejs
+    buildCommand: npm install
+    startCommand: node server.js
+    envVars:
+      - key: DEMO_MODE
+        value: "true"

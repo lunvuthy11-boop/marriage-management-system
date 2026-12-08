@@ -1,0 +1,16 @@
+services:
+  mms:
+    build: .
+    container_name: marriage-management-system
+    ports:
+      - "8000:8000"
+    environment:
+      - PORT=8000
+      - DB_FILE=/data/marriage.db
+    volumes:
+      # Keeps marriage.db (users + records) when the container is rebuilt
+      - mms-data:/data
+    restart: unless-stopped
+
+volumes:
+  mms-data:

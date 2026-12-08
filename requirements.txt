@@ -1,0 +1,2 @@
+# No dependencies — Python standard library only (sqlite3, http.server, hashlib)
+# Run with: python3 app.py
