@@ -2,10 +2,14 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { AsyncLocalStorage } = require('node:async_hooks');
 
 const PORT = process.env.PORT || 3000;
 const MODE = process.env.APP_MODE === 'admin' ? 'admin' : 'client';
 const PUBLIC = path.join(__dirname, 'public');
+const DATABASE_URL = process.env.DATABASE_URL || '';
+const STATE_ID = 'planessential';
+const responseContext = new AsyncLocalStorage();
 const id = (p='id') => p + '_' + crypto.randomBytes(6).toString('hex');
 const code = () => crypto.randomBytes(4).toString('hex');
 const now = () => new Date().toISOString();
@@ -34,49 +38,123 @@ function seedAdmin(){
     {id:'client4',name:'Demo Client Vuthy',email:'vuthy@example.com',phone:'010 555 666',status:'suspended',guestLimit:20,createdAt:now()}
   ];
   const events=[
-    {id:'event1',clientId:'client1',name:'Sokha & Dara Wedding',type:'Wedding',groom:'Dara',bride:'Sokha',date:'2026-12-20',mealTime:'17:00',venue:'Phnom Penh',description:'Demo event',guestLimit:70,templateId:'tpl2',templateName:'Rose Gold',createdAt:now()},
-    {id:'event2',clientId:'client2',name:'Dara Engagement',type:'Engagement',groom:'Dara',bride:'Nita',date:'2026-12-25',mealTime:'17:00',venue:'Siem Reap',description:'Demo event',guestLimit:20,templateId:'tpl1',templateName:'Wedding Free',createdAt:now()},
-    {id:'event3',clientId:'client3',name:'Malis Housewarming',type:'Housewarming',groom:'',bride:'Malis',date:'2027-01-05',mealTime:'11:00',venue:'Battambang',description:'Demo event',guestLimit:120,templateId:'tpl11',templateName:'Housewarming Home',createdAt:now()}
+    {id:'event1',clientId:'client1',ownerId:'client1',name:'Sokha & Dara Wedding',type:'Wedding',groom:'Dara',bride:'Sokha',date:'2026-12-20',mealTime:'17:00',venue:'Phnom Penh',description:'Demo event',guestLimit:70,templateId:'tpl2',templateName:'Rose Gold',createdAt:now()},
+    {id:'event2',clientId:'client2',ownerId:'client2',name:'Dara Engagement',type:'Engagement',groom:'Dara',bride:'Nita',date:'2026-12-25',mealTime:'17:00',venue:'Siem Reap',description:'Demo event',guestLimit:20,templateId:'tpl1',templateName:'Wedding Free',createdAt:now()},
+    {id:'event3',clientId:'client3',ownerId:'client3',name:'Malis Housewarming',type:'Housewarming',groom:'',bride:'Malis',date:'2027-01-05',mealTime:'11:00',venue:'Battambang',description:'Demo event',guestLimit:120,templateId:'tpl11',templateName:'Housewarming Home',createdAt:now()}
   ];
   const guests=[
     {id:'guest1',eventId:'event1',name:'Demo Guest Chan',nickname:'Chan',phone:'012000001',invited:2,group:"Groom's family",tag:'Family',note:'',status:'confirmed',wish:'Congratulations!',inviteCode:'demochan'},
     {id:'guest2',eventId:'event1',name:'Demo Guest Bopha',nickname:'',phone:'012000002',invited:1,group:"Bride's family",tag:'Friend',note:'Vegetarian',status:'pending',wish:'',inviteCode:'demobopha'},
     {id:'guest3',eventId:'event2',name:'Demo Guest Rithy',nickname:'',phone:'012000003',invited:1,group:'Friends',tag:'VIP',note:'',status:'declined',wish:'Sorry, cannot come',inviteCode:'demorithy'}
   ];
-  return {clients,events,guests,
+  return {users:clients.map(c=>({id:c.id,name:c.name,email:c.email,phone:c.phone,status:c.status,guestLimit:c.guestLimit,passwordHash:'',provider:'demo',createdAt:c.createdAt})),clients,events,guests,
     expenses:[{id:'exp1',eventId:'event1',name:'Hall',budget:1000,note:'Demo',payments:[{id:'pay1',description:'Deposit',date:'2026-12-08',amount:300}]}],
     gifts:[{id:'gift1',eventId:'event1',guestId:'guest1',guestName:'Demo Guest Chan',amountUsd:50,amountKhr:0,note:'Demo gift'}],
     requests:[
-      {id:'req1',clientId:'client1',eventId:'event1',type:'guest_pack',label:'+10 guests',amount:3,guests:10,status:'pending',method:'KHQR',createdAt:now()},
-      {id:'req2',clientId:'client2',eventId:'event2',type:'template',label:'Rose Gold',templateId:'tpl2',amount:25,bonusGuests:150,status:'pending',method:'ABA',createdAt:now()},
-      {id:'req3',clientId:'client3',eventId:'event3',type:'guest_pack',label:'+50 guests',amount:12,guests:50,status:'approved',method:'Wing',createdAt:now()}
+      {id:'req1',clientId:'client1',ownerId:'client1',eventId:'event1',type:'guest_pack',label:'+10 guests',amount:3,guests:10,status:'pending',method:'KHQR',createdAt:now()},
+      {id:'req2',clientId:'client2',ownerId:'client2',eventId:'event2',type:'template',label:'Rose Gold',templateId:'tpl2',amount:25,bonusGuests:150,status:'pending',method:'ABA',createdAt:now()},
+      {id:'req3',clientId:'client3',ownerId:'client3',eventId:'event3',type:'guest_pack',label:'+50 guests',amount:12,guests:50,status:'approved',method:'Wing',createdAt:now()}
     ],
     templates:structuredClone(templatesSeed),packs:structuredClone(packsSeed),
+    sessions:{},pendingCodes:{},
     settings:{adminName:'Admin',adminEmail:'admin@planessential.local',telegram:'https://t.me/planessential',facebook:'https://facebook.com',exchangeRate:4000,freeGuestLimit:20}
   };
 }
 
-const db = MODE==='admin' ? seedAdmin() : {
-  users:[],events:[],guests:[],expenses:[],gifts:[],requests:[],
-  templates:structuredClone(templatesSeed),packs:structuredClone(packsSeed),
-  settings:{exchangeRate:4000,freeGuestLimit:20}
-};
-const sessions = new Map();
-const pendingCodes = new Map();
+function normalizeState(input){
+  const seed=seedAdmin();
+  const state={...seed,...(input&&typeof input==='object'?input:{})};
+  for(const key of ['users','clients','events','guests','expenses','gifts','requests','templates','packs']){
+    if(!Array.isArray(state[key])) state[key]=structuredClone(seed[key]||[]);
+  }
+  state.settings={...seed.settings,...(state.settings||{})};
+  if(!state.sessions||typeof state.sessions!=='object'||Array.isArray(state.sessions)) state.sessions={};
+  if(!state.pendingCodes||typeof state.pendingCodes!=='object'||Array.isArray(state.pendingCodes)) state.pendingCodes={};
+  for(const user of state.users){
+    if(user.id==='admin') continue;
+    if(!state.clients.some(c=>c.id===user.id)){
+      state.clients.push({id:user.id,name:user.name||'Client',email:user.email||'',phone:user.phone||'',status:user.status||'active',guestLimit:+user.guestLimit||state.settings.freeGuestLimit||20,createdAt:user.createdAt||now()});
+    }
+  }
+  for(const client of state.clients){
+    if(!state.users.some(u=>u.id===client.id)){
+      state.users.push({id:client.id,name:client.name,email:client.email||'',phone:client.phone||'',status:client.status||'active',guestLimit:+client.guestLimit||state.settings.freeGuestLimit||20,passwordHash:'',provider:'demo',createdAt:client.createdAt||now()});
+    }
+  }
+  for(const ev of state.events){ev.ownerId=ev.ownerId||ev.clientId;ev.clientId=ev.clientId||ev.ownerId;}
+  for(const r of state.requests){r.ownerId=r.ownerId||r.clientId;r.clientId=r.clientId||r.ownerId;}
+  return state;
+}
+let db=normalizeState(seedAdmin());
+let pool=null;
+if(DATABASE_URL){
+  const {Pool}=require('pg');
+  let ssl=false;
+  try{
+    const u=new URL(DATABASE_URL);
+    if(u.searchParams.get('sslmode')==='require'||/\.render\.com$/i.test(u.hostname)) ssl={rejectUnauthorized:false};
+  }catch{ssl={rejectUnauthorized:false};}
+  pool=new Pool({connectionString:DATABASE_URL,ssl,max:5});
+  pool.on('error',(err)=>console.error('PostgreSQL pool error:',err));
+}
+async function initDatabase(){
+  if(!pool){
+    console.log('DATABASE_URL is not set; using in-memory demo data. Data will reset on restart.');
+    return;
+  }
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    await client.query(`CREATE TABLE IF NOT EXISTS app_state (
+      id TEXT PRIMARY KEY,
+      state JSONB NOT NULL,
+      version BIGINT NOT NULL DEFAULT 1,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`);
+    const inserted=await client.query(
+      'INSERT INTO app_state (id,state) VALUES ($1,$2::jsonb) ON CONFLICT (id) DO NOTHING RETURNING id',
+      [STATE_ID,JSON.stringify(db)]
+    );
+    const result=await client.query('SELECT state,version FROM app_state WHERE id=$1',[STATE_ID]);
+    db=normalizeState(result.rows[0].state);
+    await client.query('COMMIT');
+    console.log(`PostgreSQL connected; shared PlanEssential state ${inserted.rowCount?'seeded':'loaded'} (version ${result.rows[0].version}).`);
+  }catch(err){
+    await client.query('ROLLBACK').catch(()=>{});
+    throw err;
+  }finally{client.release();}
+}
+function syncClientFromUser(user){
+  let client=db.clients.find(c=>c.id===user.id);
+  if(!client){
+    client={id:user.id,name:user.name,email:user.email||'',phone:user.phone||'',status:user.status||'active',guestLimit:+user.guestLimit||db.settings.freeGuestLimit||20,createdAt:user.createdAt||now()};
+    db.clients.push(client);
+  }else{
+    client.name=user.name;client.email=user.email||client.email||'';client.phone=user.phone||client.phone||'';
+    if(user.status)client.status=user.status;
+    if(user.guestLimit!==undefined)client.guestLimit=+user.guestLimit;
+  }
+  return client;
+}
 
-function send(res,status,data,type='application/json'){
+function writeResponse(res,status,data,type='application/json'){
   const body = type==='application/json' ? JSON.stringify(data) : data;
   res.writeHead(status,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'});
   res.end(body);
 }
+function send(res,status,data,type='application/json'){
+  const ctx=responseContext.getStore();
+  if(ctx&&ctx.bufferResponse){ctx.buffered={status,data,type};return;}
+  writeResponse(res,status,data,type);
+}
 function body(req){return new Promise((resolve)=>{let s='';req.on('data',c=>s+=c);req.on('end',()=>{try{resolve(s?JSON.parse(s):{})}catch{resolve({})}})});}
 function auth(req){
   const t=(req.headers.authorization||'').replace('Bearer ','');
-  const s=sessions.get(t); return s||null;
+  const s=db.sessions[t]; return s||null;
 }
 function requireUser(req,res){
   const s=auth(req); if(!s){send(res,401,{error:'Please sign in'});return null;}
-  if(MODE==='client'){const u=db.users.find(x=>x.id===s.userId); if(!u){send(res,401,{error:'Please sign in'});return null;} return u;}
+  if(MODE==='client'){const u=db.users.find(x=>x.id===s.userId); if(!u){send(res,401,{error:'Please sign in'});return null;} if(u.status==='suspended'){send(res,403,{error:'This client account is suspended by Admin'});return null;} return u;}
   return s;
 }
 function publicUser(u){return {id:u.id,name:u.name,email:u.email,phone:u.phone||'',provider:u.provider||'email'};}
@@ -88,16 +166,16 @@ function eventBundle(ev){
     requests:(db.requests||[]).filter(r=>r.eventId===ev.id)
   };
 }
-function makeSession(userId,role){const t=crypto.randomBytes(24).toString('hex');sessions.set(t,{userId,role});return t;}
+function makeSession(userId,role){const t=crypto.randomBytes(24).toString('hex');db.sessions[t]={userId,role,createdAt:now()};return t;}
 
 async function api(req,res,url){
   const p=url.pathname, m=req.method;
-  if(p==='/api/health') return send(res,200,{ok:true,mode:MODE,service:'planessential-'+MODE,time:now()});
+  if(p==='/api/health') return send(res,200,{ok:true,mode:MODE,service:'planessential-'+MODE,database:pool?'postgres':'memory',time:now()});
   if(p==='/api/bootstrap'){
     const s=auth(req); let user=null;
     if(s&&MODE==='client'){const u=db.users.find(x=>x.id===s.userId); if(u)user=publicUser(u);}
     if(s&&MODE==='admin') user={id:'admin',name:db.settings.adminName,email:db.settings.adminEmail,role:'admin'};
-    return send(res,200,{mode:MODE,user,packs:db.packs,templates:db.templates,settings:db.settings,note:'Demo data is in memory and resets when the server restarts.'});
+    return send(res,200,{mode:MODE,user,packs:db.packs,templates:db.templates,settings:db.settings,note:pool?'Data is stored in shared PostgreSQL.':'Demo data is in memory and resets when the server restarts.'});
   }
   const b = m==='GET'?{}:await body(req);
 
@@ -106,17 +184,18 @@ async function api(req,res,url){
       const email=String(b.email||'').trim().toLowerCase();
       if(!email.includes('@')) return send(res,400,{error:'Enter a valid email'});
       const c=String(Math.floor(100000+Math.random()*900000));
-      pendingCodes.set(email,c);
+      db.pendingCodes[email]=c;
       return send(res,200,{ok:true,email,devCode:c,message:'Demo mode: use this confirmation code. No real email is sent.'});
     }
     if(p==='/api/auth/register/complete'&&m==='POST'){
       const email=String(b.email||'').trim().toLowerCase();
-      if(pendingCodes.get(email)!==String(b.code||'')) return send(res,400,{error:'Confirmation code is incorrect'});
+      if(db.pendingCodes[email]!==String(b.code||'')) return send(res,400,{error:'Confirmation code is incorrect'});
       if(!b.name||String(b.password||'').length<6) return send(res,400,{error:'Enter name and password at least 6 characters'});
       let u=db.users.find(x=>x.email===email);
       if(!u){u={id:id('user'),name:b.name,email,phone:b.phone||'',passwordHash:hash(b.password),provider:'email',createdAt:now()};db.users.push(u);}
       else {u.name=b.name;u.passwordHash=hash(b.password);}
-      pendingCodes.delete(email);
+      syncClientFromUser(u);
+      delete db.pendingCodes[email];
       return send(res,200,{token:makeSession(u.id,'client'),user:publicUser(u)});
     }
     if(p==='/api/auth/login'&&m==='POST'){
@@ -126,6 +205,7 @@ async function api(req,res,url){
         if(!identifier) return send(res,400,{error:'Enter your '+(b.provider==='google'?'Gmail':'Telegram username')});
         let u=db.users.find(x=>x.email===identifier.toLowerCase()||x.phone===identifier);
         if(!u){u={id:id('user'),name,email:identifier.includes('@')?identifier.toLowerCase():'',phone:identifier.includes('@')?'':identifier,passwordHash:'',provider:b.provider,createdAt:now()};db.users.push(u);}
+        syncClientFromUser(u);
         return send(res,200,{token:makeSession(u.id,'client'),user:publicUser(u),note:'Local demo entry, not verified OAuth.'});
       }
       const identifier=String(b.identifier||'').trim().toLowerCase();
@@ -150,7 +230,7 @@ async function api(req,res,url){
     if(p==='/api/events'&&m==='GET') return send(res,200,{events:db.events.filter(e=>e.ownerId===user.id).map(eventBundle)});
     if(p==='/api/events'&&m==='POST'){
       if(!b.name||!b.groom||!b.bride||!b.date) return send(res,400,{error:'Event name, groom, bride and date are required'});
-      const ev={id:id('event'),ownerId:user.id,name:b.name,type:b.type||'Wedding',groom:b.groom,bride:b.bride,date:b.date,mealTime:b.mealTime||'17:00',venue:b.venue||'',description:b.description||'',agenda:Array.isArray(b.agenda)?b.agenda:[],cover:b.cover||'',guestLimit:20,templateId:'tpl1',templateName:'Wedding Free',templateSettings:{mainColor:'#bd4f74',backgroundColor:'#fff7fa',accentColor:'#e8a7bd',music:'Music2',message:'',mapsUrl:'',khqrUsd:'',khqrKhr:''},createdAt:now()};
+      const ev={id:id('event'),ownerId:user.id,clientId:user.id,name:b.name,type:b.type||'Wedding',groom:b.groom,bride:b.bride,date:b.date,mealTime:b.mealTime||'17:00',venue:b.venue||'',description:b.description||'',agenda:Array.isArray(b.agenda)?b.agenda:[],cover:b.cover||'',guestLimit:+db.settings.freeGuestLimit||20,templateId:'tpl1',templateName:'Wedding Free',templateSettings:{mainColor:'#bd4f74',backgroundColor:'#fff7fa',accentColor:'#e8a7bd',music:'Music2',message:'',mapsUrl:'',khqrUsd:'',khqrKhr:''},createdAt:now()};
       db.events.push(ev); return send(res,201,{event:eventBundle(ev),message:'Event created successfully'});
     }
     const evMatch=p.match(/^\/api\/events\/([^/]+)(?:\/(guests|expenses|gifts|requests|scan))?$/);
@@ -178,7 +258,7 @@ async function api(req,res,url){
         db.gifts.push(gift); return send(res,201,{gift,event:eventBundle(ev)});
       }
       if(sub==='requests'&&m==='POST'){
-        const reqObj={id:id('request'),ownerId:user.id,eventId:ev.id,type:b.type,label:b.label,amount:+b.amount||0,guests:+b.guests||0,templateId:b.templateId||'',bonusGuests:+b.bonusGuests||0,status:'pending',method:b.method||'KHQR',createdAt:now()};
+        const reqObj={id:id('request'),ownerId:user.id,clientId:user.id,eventId:ev.id,type:b.type,label:b.label,amount:+b.amount||0,guests:+b.guests||0,templateId:b.templateId||'',bonusGuests:+b.bonusGuests||0,status:'pending',method:b.method||'KHQR',createdAt:now()};
         db.requests.push(reqObj); return send(res,201,{request:reqObj,event:eventBundle(ev),message:'Request sent to Admin for approval. No live payment was taken.'});
       }
       if(sub==='scan'&&m==='POST'){
@@ -213,20 +293,20 @@ async function api(req,res,url){
     let mm=p.match(/^\/api\/admin\/clients\/([^/]+)\/(adjust|suspend)$/);
     if(mm&&m==='POST'){
       const c=db.clients.find(x=>x.id===mm[1]); if(!c)return send(res,404,{error:'Client not found'});
-      if(mm[2]==='adjust'){c.guestLimit=Math.max(0,(+c.guestLimit||0)+(+b.guests||0));db.events.filter(e=>e.clientId===c.id).forEach(e=>e.guestLimit=c.guestLimit);}
-      if(mm[2]==='suspend') c.status=c.status==='suspended'?'active':'suspended';
+      if(mm[2]==='adjust'){c.guestLimit=Math.max(0,(+c.guestLimit||0)+(+b.guests||0));db.events.filter(e=>e.clientId===c.id||e.ownerId===c.id).forEach(e=>e.guestLimit=c.guestLimit); const u=db.users.find(x=>x.id===c.id); if(u)u.guestLimit=c.guestLimit;}
+      if(mm[2]==='suspend'){c.status=c.status==='suspended'?'active':'suspended'; const u=db.users.find(x=>x.id===c.id); if(u)u.status=c.status;}
       return send(res,200,{client:c});
     }
     if(p==='/api/admin/clients'&&m==='POST'){
       const c={id:id('client'),name:b.name||'New Client',email:b.email||'',phone:b.phone||'',status:'active',guestLimit:+b.guestLimit||20,createdAt:now()};
-      db.clients.push(c);return send(res,201,{client:c});
+      db.clients.push(c);db.users.push({id:c.id,name:c.name,email:c.email,phone:c.phone,status:c.status,guestLimit:c.guestLimit,passwordHash:'',provider:'demo',createdAt:c.createdAt});return send(res,201,{client:c});
     }
     mm=p.match(/^\/api\/admin\/requests\/([^/]+)\/(approve|reject)$/);
     if(mm&&m==='POST'){
       const r=db.requests.find(x=>x.id===mm[1]); if(!r)return send(res,404,{error:'Request not found'});
       r.status=mm[2]==='approve'?'approved':'rejected'; r.method=b.method||r.method||'KHQR'; r.note=b.note||'';
       if(r.status==='approved'){
-        const ev=db.events.find(e=>e.id===r.eventId); const c=db.clients.find(x=>x.id===r.clientId);
+        const ev=db.events.find(e=>e.id===r.eventId); const c=db.clients.find(x=>x.id===(r.clientId||r.ownerId));
         if(r.type==='guest_pack'){const add=+r.guests||0; if(ev)ev.guestLimit+=add; if(c)c.guestLimit+=add;}
         if(r.type==='template'&&ev){ev.templateId=r.templateId;ev.templateName=r.label;ev.guestLimit+=(+r.bonusGuests||0); if(c)c.guestLimit+=(+r.bonusGuests||0);}
       }
@@ -244,10 +324,34 @@ async function api(req,res,url){
   return send(res,404,{error:'Not found'});
 }
 
+async function apiWithDatabase(req,res,url){
+  if(!pool) return api(req,res,url);
+  const client=await pool.connect();
+  const ctx={bufferResponse:true,buffered:null};
+  try{
+    await client.query('BEGIN');
+    const result=await client.query('SELECT state FROM app_state WHERE id=$1 FOR UPDATE',[STATE_ID]);
+    if(!result.rows.length) throw new Error('Shared app_state row is missing');
+    db=normalizeState(result.rows[0].state);
+    await responseContext.run(ctx,()=>api(req,res,url));
+    if(!ctx.buffered) throw new Error('API handler did not produce a response');
+    if(req.method!=='GET'&&ctx.buffered.status<400){
+      await client.query(
+        'UPDATE app_state SET state=$1::jsonb,version=version+1,updated_at=now() WHERE id=$2',
+        [JSON.stringify(db),STATE_ID]
+      );
+    }
+    await client.query('COMMIT');
+    writeResponse(res,ctx.buffered.status,ctx.buffered.data,ctx.buffered.type);
+  }catch(err){
+    await client.query('ROLLBACK').catch(()=>{});
+    throw err;
+  }finally{client.release();}
+}
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
   try{
-    if(url.pathname.startsWith('/api/')) return await api(req,res,url);
+    if(url.pathname.startsWith('/api/')) return await apiWithDatabase(req,res,url);
     let file=url.pathname==='/'?'index.html':url.pathname.slice(1);
     if(!['index.html','app.js','styles.css'].includes(file)) file='index.html';
     const full=path.join(PUBLIC,file);
@@ -257,4 +361,9 @@ const server=http.createServer(async(req,res)=>{
     return send(res,200,content,type);
   }catch(e){console.error(e);return send(res,500,{error:'Server error'});}
 });
-server.listen(PORT,'0.0.0.0',()=>console.log(`PlanEssential ${MODE} listening on http://0.0.0.0:${PORT}`));
+initDatabase().then(()=>{
+  server.listen(PORT,'0.0.0.0',()=>console.log(`PlanEssential ${MODE} listening on http://0.0.0.0:${PORT}`));
+}).catch((err)=>{
+  console.error('Failed to initialize PostgreSQL from DATABASE_URL. Refusing to start with volatile fallback data.',err);
+  process.exit(1);
+});
