@@ -52,7 +52,7 @@ function clientLogin(){
   <div style="text-align:center;margin-top:18px">${langToggle()}<p class="help">1.2.3 - Nov, 2026</p></div></div></main>`;
 }
 function providerLogin(provider){
-  $('#providerBox').innerHTML=`<form class="card" style="margin:12px 0" onsubmit="providerSubmit(event,'${provider}')"><label>${t('name')}</label><input id="provName" required><label>${provider==='google'?t('gmail'):t('telegramUser')}</label><input id="provId" required><p class="help">${lang==='km'?'ការចូលសាកល្បងក្នុងស្រុក មិនមែន OAuth ពិតទេ។':'Local demo entry, not verified OAuth.'}</p><button class="btn" style="width:100%">${t('continue')}</button></form>`;
+  $('#providerBox').innerHTML=`<form class="card" style="margin:12px 0" onsubmit="providerSubmit(event,'${provider}')"><label>${t('name')}</label><input id="provName" required><label>${provider==='google'?t('gmail'):t('telegramUser')}</label><input id="provId" required><p class="help">${lang==='km'?'ការចូលសាកល្បងក្នុងស្រុក មិនមែន OAuth ពិតទេ។':'Local demo entry, not verified OAuth.'}</p><button class="btn" style="width:100%">${t('continue')}</button><button type="button" class="btn ghost" style="width:100%;margin-top:8px" onclick="document.getElementById('providerBox').innerHTML=''">← ${t('back')}</button></form>`;
 }
 async function providerSubmit(e,provider){e.preventDefault();try{const d=await api('/api/auth/login',{method:'POST',body:JSON.stringify({provider,name:$('#provName').value,identifier:$('#provId').value})});saveLogin(d);}catch(err){toast(err.message)}}
 async function emailLogin(e){e.preventDefault();try{const d=await api('/api/auth/login',{method:'POST',body:JSON.stringify({identifier:$('#loginId').value,password:$('#loginPass').value})});saveLogin(d);}catch(err){toast(err.message)}}
