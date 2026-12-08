@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: planessential-client
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: APP_MODE
+        value: client
+      - key: NODE_VERSION
+        value: 20
+
+  - type: web
+    name: planessential-admin
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: APP_MODE
+        value: admin
+      - key: NODE_VERSION
+        value: 20
