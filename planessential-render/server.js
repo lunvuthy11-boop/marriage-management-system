@@ -286,6 +286,9 @@ async function api(req,res,url){
       return send(res,401,{error:'Admin email or password is incorrect'});
     }
     const s=requireUser(req,res); if(!s)return;
+    if(p==='/api/admin/backup'&&m==='GET'){
+      return send(res,200,{exportedAt:now(),app:'planessential',state:db});
+    }
     if(p==='/api/admin/data'&&m==='GET'){
       const events=db.events.map(ev=>({...eventBundle(ev),client:db.clients.find(c=>c.id===ev.clientId)}));
       return send(res,200,{clients:db.clients,events,guests:db.guests,expenses:db.expenses,gifts:db.gifts,requests:db.requests,templates:db.templates,packs:db.packs,settings:db.settings});
